@@ -16,6 +16,13 @@ import * as utils from '../lib/utils'
 export function upgradeToDeluxe () {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const token = utils.jwtFrom(req)
+      const loggedInUser = token ? security.authenticatedUsers.get(token) : undefined
+      if (!loggedInUser || loggedInUser.data.id !== req.body.UserId) {
+        res.status(401).json({ status: 'error', error: 'Blocked illegal activity' })
+        return
+      }
+
       const user = await UserModel.findOne({ where: { id: req.body.UserId, role: security.roles.customer } })
       if (user == null) {
         res.status(400).json({ status: 'error', error: 'Something went wrong. Please try again!' })
@@ -29,14 +36,15 @@ export function upgradeToDeluxe () {
         } else {
           await WalletModel.decrement({ balance: 49 }, { where: { UserId: req.body.UserId } })
         }
-      }
-
-      if (req.body.paymentMode === 'card') {
+      } else if (req.body.paymentMode === 'card') {
         const card = await CardModel.findOne({ where: { id: req.body.paymentId, UserId: req.body.UserId } })
         if ((card == null) || card.expYear < new Date().getFullYear() || (card.expYear === new Date().getFullYear() && card.expMonth - 1 < new Date().getMonth())) {
           res.status(400).json({ status: 'error', error: 'Invalid Card' })
           return
         }
+      } else {
+        res.status(400).json({ status: 'error', error: 'Invalid payment mode' })
+        return
       }
 
       try {
